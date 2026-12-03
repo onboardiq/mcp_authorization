@@ -23,6 +23,27 @@ class NestedPredicateGatingTest < Minitest::Test
     (schema[:"$defs"] || {})[name.to_sym] || (schema[:"$defs"] || {})[name] || node
   end
 
+  def test_sensitive_fields_remain_marked_in_input_and_output
+    handler = build_handler(<<~'SRC')
+      # @rbs type channel = "home" | "work"
+      # @rbs type contact = { preferred: channel @sensitive(), display: channel }
+      # @rbs type applicant = { email: String @sensitive(), contact: contact }
+      # @rbs type output = applicant
+      class <%= klass_name %>
+        #: (email: String @sensitive(), contact: contact) -> untyped
+        def call(**); end
+      end
+    SRC
+
+    ctx = StubContext.new([])
+    [C.compile_input(handler, server_context: ctx), C.compile_output(handler, server_context: ctx)].each do |schema|
+      assert_equal true, schema.dig(:properties, :email, :'x-sensitive')
+      contact = schema.dig(:properties, :contact, :properties)
+      assert_equal true, contact.fetch(:preferred)[:'x-sensitive']
+      refute resolve(contact.fetch(:display), schema).key?(:'x-sensitive')
+    end
+  end
+
   # --- Input: nested alias via Array[line_item] (the issue's repro) ---
 
   def test_nested_record_alias_strips_gated_fields_for_denied_user
@@ -246,7 +267,7 @@ class NestedPredicateGatingTest < Minitest::Test
       class <%= klass_name %>
         # @rbs type input = {
         #   workflow_id: String,
-        #   stages: Array[alpha @stage_ok(Alpha) | beta @stage_ok(Beta)]
+        #   stages: Array[alpha @stage_ok(Alpha) @sensitive() | beta @stage_ok(Beta)] @sensitive()
         # }
         #: (**untyped) -> untyped
         def call(**); end
@@ -262,8 +283,10 @@ class NestedPredicateGatingTest < Minitest::Test
 
     schema = C.compile_input(handler, server_context: ctx)
     stages = schema.dig(:properties, :stages)
+    assert_equal true, stages[:'x-sensitive']
     assert_equal "array", stages[:type], "stages must stay an array"
     items = resolve(stages[:items], schema)
+    assert_equal true, items[:'x-sensitive']
     members = items[:oneOf] || items[:anyOf]
     if members
       consts = members.map { |m| resolve(m, schema).dig(:properties, :type, :const) }.compact

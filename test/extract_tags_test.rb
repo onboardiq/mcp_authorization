@@ -152,6 +152,10 @@ class ExtractTagsTest < Minitest::Test
     assert_equal true, tags[:read_only]
   end
 
+  def test_sensitive_rejects_an_argument_instead_of_ignoring_a_gate
+    assert_raises(ArgumentError) { C.send(:extract_tags, 'String @sensitive(:payroll)') }
+  end
+
   def test_write_only
     _, tags = C.send(:extract_tags, "String @write_only()")
     assert_equal true, tags[:write_only]
