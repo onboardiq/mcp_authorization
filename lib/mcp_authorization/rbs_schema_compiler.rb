@@ -575,6 +575,7 @@ module McpAuthorization
       #   @example(value)         -> { examples: [value, ...] }
       #   @deprecated()           -> { deprecated: true }
       #   @read_only()            -> { read_only: true }
+      #   @sensitive()            -> { sensitive: true }
       #   @write_only()           -> { write_only: true }
       #   @unique()               -> { unique: true }
       #   @closed() / @strict()   -> { closed: true }
@@ -631,6 +632,10 @@ module McpAuthorization
             tags[:deprecated] = true
           when "read_only"
             tags[:read_only] = true
+          when 'sensitive'
+            raise ArgumentError, '@sensitive() takes no arguments' unless tag_value.strip.empty?
+
+            tags[:sensitive] = true
           when "write_only"
             tags[:write_only] = true
           when "unique"
@@ -917,9 +922,12 @@ module McpAuthorization
       # @param schema [Hash] JSON Schema hash (must already have +:type+ set).
       # @param tags [Hash] Parsed tags from +extract_tags+.
       # @param server_context [Object, nil] Needed to resolve +@default_for+ tags.
-      # @return [Hash] The same schema hash, mutated with additional keywords.
+      # @return [Hash] The field schema with additional keywords.
       #: (Hash[Symbol, untyped], Hash[Symbol, untyped], ?server_context: untyped?) -> Hash[Symbol, untyped]
       def apply_tags(schema, tags, server_context: nil)
+        # A named type may share its schema with other, untagged fields.
+        schema = schema.merge('x-sensitive': true) if tags[:sensitive]
+
         # Type-aware min/max
         constrained_type = primary_type(schema)
         if tags[:min]
@@ -1179,16 +1187,6 @@ module McpAuthorization
             next
           end
 
-          # Array of a tagged union — `items: Array[a @feature(x) | b @feature(y)]`.
-          # The union's `|` is at bracket depth 1, so tagged_union_field? misses
-          # it; gate the element union and wrap it back in an array schema.
-          if (inner = tagged_array_union_inner(type_str))
-            clean_key, optional = parse_field_name(key, source_file: source_file)
-            properties[clean_key.to_sym] = { type: "array", items: compile_tagged_union(inner, type_map, server_context, rctx: rctx) }
-            required << clean_key unless optional
-            next
-          end
-
           type_str, tags = extract_tags(type_str)
 
           next if predicate_excluded?(tags, server_context)
@@ -1274,7 +1272,8 @@ module McpAuthorization
         filtered = parts.filter_map do |part|
           part, tags = extract_tags(part)
           next nil if predicate_excluded?(tags, server_context)
-          resolve_type(part, type_map, rctx)
+          schema = resolve_type(part, type_map, rctx)
+          tags[:sensitive] ? apply_tags(schema, tags.slice(:sensitive)) : schema
         end
 
         case filtered.size
@@ -1887,6 +1886,11 @@ module McpAuthorization
       def rbs_type_to_json_schema(rbs_type, type_map = {}, source_file: nil, rctx: nil)
         stripped = rbs_type.strip
         return { type: "string" } if stripped.empty?
+
+        # Field tags have been peeled; element gates still belong to the union.
+        if rctx && (inner = tagged_array_union_inner(stripped))
+          return { type: 'array', items: compile_tagged_union(inner, type_map, rctx[:server_context], rctx: rctx) }
+        end
 
         # Special case preserved for backward compat with the previous
         # regex parser: "TrueClass | FalseClass" was recognized as a

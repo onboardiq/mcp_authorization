@@ -639,6 +639,7 @@ Tag any field in a `#:` annotation or `@rbs type` record to add JSON Schema cons
 | `@example(value)` | `examples` | Example value (repeat for multiple: `@example(foo) @example(bar)`) |
 | `@deprecated()` | `deprecated: true` | Mark as deprecated |
 | `@read_only()` | `readOnly: true` | Read-only field |
+| `@sensitive()` | `"x-sensitive": true` | Marks an input or output value for redaction by audit loggers. Does not affect field visibility. |
 | `@write_only()` | `writeOnly: true` | Write-only field |
 
 **Authorization & predicate filters:**

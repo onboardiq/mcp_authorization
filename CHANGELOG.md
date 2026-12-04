@@ -4,6 +4,13 @@ All notable changes to this gem are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.12.0]
+
+### Added
+- `@sensitive()` marks input and output fields with `"x-sensitive": true` so audit loggers can redact their values. The tag does not change field visibility or require a `sensitive?` method on the server context.
+
+If your server used `@sensitive(:flag)` as a custom predicate, rename that gate before upgrading. The compiler now rejects arguments to `@sensitive()` rather than silently making a gated field visible.
+
 ## [0.11.0]
 
 A required param the caller left out is rejected before the handler runs, on
